@@ -3,7 +3,12 @@ guid: e285856abd3fde04badb7b322132c27e
 ModelImporter:
   serializedVersion: 22200
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Boxesz_M
+    second: {fileID: 2100000, guid: 7815ff812dc681246b156f9e69f879b2, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

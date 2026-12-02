@@ -62,7 +62,7 @@ MonoBehaviour:
   active: 1
   intensity:
     m_OverrideState: 1
-    m_Value: 1
+    m_Value: 0.2
   tintColor:
     m_OverrideState: 1
     m_Value: {r: 0.5424528, g: 0.772573, b: 1, a: 1}
