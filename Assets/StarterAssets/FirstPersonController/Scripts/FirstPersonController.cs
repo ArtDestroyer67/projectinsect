@@ -70,6 +70,29 @@ namespace StarterAssets
 		[Tooltip("How fast the camera rolls into and out of the tilt")]
 		public float TiltSmoothing = 12.0f;
 
+		[Header("Free Cam (scene preview)")]
+#if ENABLE_INPUT_SYSTEM
+		[Tooltip("Key that toggles free cam on/off")]
+		public Key FreeCamToggleKey = Key.F;
+#endif
+		public bool FreeCamEnabled = false;
+		[Tooltip("Fly speed in m/s (mouse wheel changes this at runtime)")]
+		public float FreeCamSpeed = 10.0f;
+		[Tooltip("Speed multiplier while sprint is held")]
+		public float FreeCamFastMultiplier = 3.0f;
+		[Tooltip("Go back to where you were when you turn free cam off")]
+		public bool ReturnToStartOnExit = false;
+
+		[Header("UI Toggle")]
+#if ENABLE_INPUT_SYSTEM
+		[Tooltip("Key that shows/hides the UI canvases")]
+		public Key UIToggleKey = Key.H;
+#endif
+		[Tooltip("Canvases to show/hide. If left empty, all root canvases in the scene are found automatically on Start")]
+		public Canvas[] UICanvases;
+		[Tooltip("Current UI visibility. Untick to start with the UI hidden")]
+		public bool UIVisible = true;
+
 		// cinemachine
 		private float _cinemachineTargetPitch;
 		private float _currentRoll;
@@ -77,6 +100,10 @@ namespace StarterAssets
 		// player
 		private float _rotationVelocity;
 		private Vector3 _velocity; // our own velocity, we do not rely on CharacterController.velocity
+
+		// free cam
+		private Vector3 _preFreeCamPosition;
+		private Quaternion _preFreeCamRotation;
 
 #if ENABLE_INPUT_SYSTEM
 		private PlayerInput _playerInput;
@@ -117,10 +144,53 @@ namespace StarterAssets
 #else
 			Debug.LogError( "Starter Assets package is missing dependencies. Please use Tools/Starter Assets/Reinstall Dependencies to fix it");
 #endif
+
+			// find canvases automatically if none were assigned
+			if (UICanvases == null || UICanvases.Length == 0)
+			{
+#if UNITY_2023_1_OR_NEWER
+				Canvas[] all = FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+#else
+				Canvas[] all = FindObjectsOfType<Canvas>();
+#endif
+				var roots = new System.Collections.Generic.List<Canvas>();
+				foreach (Canvas c in all)
+				{
+					if (c.isRootCanvas) roots.Add(c);
+				}
+				UICanvases = roots.ToArray();
+			}
+			ApplyUIVisible();
+
+			// if free cam was ticked in the inspector, start in free cam
+			if (FreeCamEnabled)
+			{
+				FreeCamEnabled = false;
+				SetFreeCam(true);
+			}
 		}
 
 		private void Update()
 		{
+#if ENABLE_INPUT_SYSTEM
+			if (Keyboard.current != null && Keyboard.current[FreeCamToggleKey].wasPressedThisFrame)
+			{
+				SetFreeCam(!FreeCamEnabled);
+			}
+
+			if (Keyboard.current != null && Keyboard.current[UIToggleKey].wasPressedThisFrame)
+			{
+				UIVisible = !UIVisible;
+				ApplyUIVisible();
+			}
+#endif
+
+			if (FreeCamEnabled)
+			{
+				FreeCamMove();
+				return;
+			}
+
 			GroundedCheck();
 			Move();
 		}
@@ -128,6 +198,80 @@ namespace StarterAssets
 		private void LateUpdate()
 		{
 			CameraRotation();
+		}
+
+		private void ApplyUIVisible()
+		{
+			if (UICanvases == null) return;
+
+			// toggle the Canvas component (not the GameObject) so UI scripts keep running while hidden
+			foreach (Canvas c in UICanvases)
+			{
+				if (c != null) c.enabled = UIVisible;
+			}
+		}
+
+		private void SetFreeCam(bool enable)
+		{
+			if (enable == FreeCamEnabled) return;
+			FreeCamEnabled = enable;
+
+			if (enable)
+			{
+				_preFreeCamPosition = transform.position;
+				_preFreeCamRotation = transform.rotation;
+
+				_velocity = Vector3.zero;    // also lets the strafe tilt ease back to 0
+				_controller.enabled = false; // no collisions while flying
+			}
+			else
+			{
+				if (ReturnToStartOnExit)
+				{
+					transform.SetPositionAndRotation(_preFreeCamPosition, _preFreeCamRotation);
+				}
+
+				_velocity = Vector3.zero;
+				_controller.enabled = true;
+			}
+		}
+
+		private void FreeCamMove()
+		{
+			float speed = FreeCamSpeed;
+
+#if ENABLE_INPUT_SYSTEM
+			// mouse wheel adjusts fly speed
+			if (Mouse.current != null)
+			{
+				float scroll = Mouse.current.scroll.ReadValue().y;
+				if (Mathf.Abs(scroll) > 0.01f)
+				{
+					FreeCamSpeed = Mathf.Clamp(FreeCamSpeed * (scroll > 0f ? 1.15f : 1f / 1.15f), 0.5f, 200f);
+					speed = FreeCamSpeed;
+				}
+			}
+
+			// vertical movement: E up, Q down
+			float vertical = 0f;
+			if (Keyboard.current != null)
+			{
+				if (Keyboard.current.eKey.isPressed) vertical += 1f;
+				if (Keyboard.current.qKey.isPressed) vertical -= 1f;
+			}
+#else
+			float vertical = 0f;
+#endif
+
+			if (_input.sprint) speed *= FreeCamFastMultiplier;
+
+			// fly along the camera's look direction (includes pitch)
+			Transform cam = CinemachineCameraTarget.transform;
+			Vector3 dir = cam.forward * _input.move.y + cam.right * _input.move.x + Vector3.up * vertical;
+			if (dir.sqrMagnitude > 1f) dir.Normalize();
+
+			// use unscaled time so it still works if you pause with Time.timeScale = 0
+			transform.position += dir * speed * Time.unscaledDeltaTime;
 		}
 
 		private void GroundedCheck()
